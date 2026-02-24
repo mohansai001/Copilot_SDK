@@ -189,6 +189,8 @@ class TestSessionConfigForwarding:
             assert captured["session.resume"]["clientName"] == "my-app"
         finally:
             await client.force_stop()
+
+
 class TestContextManager:
     @pytest.mark.asyncio
     async def test_client_context_manager_returns_self(self):
