@@ -8,6 +8,7 @@ conversation sessions with the Copilot CLI.
 import asyncio
 import inspect
 import threading
+from types import TracebackType
 from typing import Any, Callable, Optional
 
 from .generated.rpc import SessionRpc
@@ -72,6 +73,7 @@ class CopilotSession:
         self.session_id = session_id
         self._client = client
         self._workspace_path = workspace_path
+        self._destroyed = False
         self._event_handlers: set[Callable[[SessionEvent], None]] = set()
         self._event_handlers_lock = threading.Lock()
         self._tool_handlers: dict[str, ToolHandler] = {}
@@ -83,6 +85,52 @@ class CopilotSession:
         self._hooks: Optional[SessionHooks] = None
         self._hooks_lock = threading.Lock()
         self._rpc: Optional[SessionRpc] = None
+
+    async def __aenter__(self) -> "CopilotSession":
+        """
+        Enter the async context manager.
+
+        Returns the session instance, ready for use. The session must already be
+        created (via CopilotClient.create_session or resume_session).
+
+        Returns:
+            The CopilotSession instance.
+
+        Example:
+            >>> async with await client.create_session() as session:
+            ...     await session.send({"prompt": "Hello!"})
+        """
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: Optional[type[BaseException]],
+        exc_val: Optional[BaseException],
+        exc_tb: Optional[TracebackType],
+    ) -> bool:
+        """
+        Exit the async context manager.
+
+        Automatically destroys the session and releases all associated resources.
+        If a cleanup error occurs and no exception was raised inside the context,
+        the cleanup error is propagated. If an exception was already raised inside
+        the context, the cleanup error is suppressed so the original exception is
+        not masked.
+
+        Args:
+            exc_type: The type of exception that occurred, if any.
+            exc_val: The exception instance that occurred, if any.
+            exc_tb: The traceback of the exception that occurred, if any.
+
+        Returns:
+            False to propagate any exception that occurred in the context.
+        """
+        try:
+            await self.destroy()
+        except Exception:
+            if exc_type is None:
+                raise
+        return False
 
     @property
     def rpc(self) -> SessionRpc:
@@ -483,20 +531,33 @@ class CopilotSession:
         handlers and tool handlers are cleared. To continue the conversation,
         use :meth:`CopilotClient.resume_session` with the session ID.
 
+        This method is idempotent—calling it multiple times is safe and will
+        not raise an error if the session is already destroyed.
+
         Raises:
-            Exception: If the connection fails.
+            Exception: If the connection fails (on first destroy call).
 
         Example:
             >>> # Clean up when done
             >>> await session.destroy()
         """
-        await self._client.request("session.destroy", {"sessionId": self.session_id})
+        # Ensure that the check and update of _destroyed are atomic so that
+        # only the first caller proceeds to send the destroy RPC.
         with self._event_handlers_lock:
-            self._event_handlers.clear()
-        with self._tool_handlers_lock:
-            self._tool_handlers.clear()
-        with self._permission_handler_lock:
-            self._permission_handler = None
+            if self._destroyed:
+                return
+            self._destroyed = True
+
+        try:
+            await self._client.request("session.destroy", {"sessionId": self.session_id})
+        finally:
+            # Clear handlers even if the request fails
+            with self._event_handlers_lock:
+                self._event_handlers.clear()
+            with self._tool_handlers_lock:
+                self._tool_handlers.clear()
+            with self._permission_handler_lock:
+                self._permission_handler = None
 
     async def abort(self) -> None:
         """
