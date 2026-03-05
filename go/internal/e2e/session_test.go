@@ -654,6 +654,14 @@ func TestSession(t *testing.T) {
 		if assistantMessage.Data.Content == nil || !strings.Contains(*assistantMessage.Data.Content, "300") {
 			t.Errorf("Expected assistant message to contain '300', got %v", assistantMessage.Data.Content)
 		}
+
+		// Shut down session (sends RPC without clearing handlers), then destroy
+		if err := session.Shutdown(); err != nil {
+			t.Fatalf("Failed to shut down session: %v", err)
+		}
+		if err := session.Destroy(); err != nil {
+			t.Fatalf("Failed to destroy session: %v", err)
+		}
 	})
 
 	t.Run("should create session with custom config dir", func(t *testing.T) {

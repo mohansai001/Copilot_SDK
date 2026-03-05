@@ -275,6 +275,8 @@ public class SessionTests(E2ETestFixture fixture, ITestOutputHelper output) : E2
         Assert.NotNull(assistantMessage);
         Assert.Contains("300", assistantMessage!.Data.Content);
 
+        // Shut down session (sends RPC without clearing handlers), then dispose
+        await session.ShutdownAsync();
         await session.DisposeAsync();
     }
 

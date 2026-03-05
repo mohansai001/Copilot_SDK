@@ -483,6 +483,10 @@ class TestSessions:
         assistant_message = await get_final_assistant_message(session)
         assert "300" in assistant_message.data.content
 
+        # Shut down session (sends RPC without clearing handlers), then destroy
+        await session.shutdown()
+        await session.destroy()
+
     async def test_should_create_session_with_custom_config_dir(self, ctx: E2ETestContext):
         import os
 

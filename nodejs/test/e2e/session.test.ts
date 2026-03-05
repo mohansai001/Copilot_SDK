@@ -315,6 +315,10 @@ describe("Sessions", async () => {
 
         // Verify the assistant response contains the expected answer
         expect(assistantMessage?.data.content).toContain("300");
+
+        // Shut down session (sends RPC without clearing handlers), then destroy
+        await session.shutdown();
+        await session.destroy();
     });
 
     it("should create session with custom config dir", async () => {
