@@ -22,7 +22,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Callable, Optional, cast, overload
 
 from .generated.rpc import ServerRpc
 from .generated.session_events import session_event_from_dict
@@ -50,6 +50,8 @@ from .types import (
     ToolInvocation,
     ToolResult,
 )
+
+HandlerUnsubcribe = Callable[[], None]
 
 
 def _get_bundled_cli_path() -> str | None:
@@ -1042,11 +1044,20 @@ class CopilotClient:
             error = response.get("error", "Unknown error")
             raise RuntimeError(f"Failed to set foreground session: {error}")
 
+    @overload
+    def on(self, handler: SessionLifecycleHandler, /) -> HandlerUnsubcribe: ...
+
+    @overload
+    def on(
+        self, event_type: SessionLifecycleEventType, /, handler: SessionLifecycleHandler
+    ) -> HandlerUnsubcribe: ...
+
     def on(
         self,
         event_type_or_handler: SessionLifecycleEventType | SessionLifecycleHandler,
-        handler: SessionLifecycleHandler | None = None,
-    ) -> Callable[[], None]:
+        /,
+        handler: Optional[SessionLifecycleHandler] = None,
+    ) -> HandlerUnsubcribe:
         """
         Subscribe to session lifecycle events.
 
@@ -1603,9 +1614,10 @@ class CopilotClient:
         }
 
         try:
-            result = handler(invocation)
-            if inspect.isawaitable(result):
-                result = await result
+            raw_result = handler(invocation)
+            if inspect.isawaitable(raw_result):
+                raw_result = await raw_result
+            result: ToolResult = cast(ToolResult, raw_result)
         except Exception as exc:  # pylint: disable=broad-except
             # Don't expose detailed error information to the LLM for security reasons.
             # The actual error is stored in the 'error' field for debugging.

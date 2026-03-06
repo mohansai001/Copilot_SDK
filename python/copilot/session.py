@@ -8,8 +8,9 @@ conversation sessions with the Copilot CLI.
 import asyncio
 import inspect
 import threading
+
 from collections.abc import Callable
-from typing import Any, cast
+from typing import Any, Callable, Optional, cast
 
 from .generated.rpc import SessionModelSwitchToParams, SessionRpc
 from .generated.session_events import SessionEvent, SessionEventType, session_event_from_dict
